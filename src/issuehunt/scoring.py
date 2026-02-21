@@ -126,10 +126,16 @@ def _relevance(issue: Issue, query: ParsedQuery, reasons: list[str]) -> float:
     Language match uses only the repo's primary language (not topics).
     Generic terms (bug, cli, etc.) are excluded from topic/keyword matching
     to prevent inflated scores.
+
+    When *nothing specific* matches (only language + generic topic credit),
+    the generic topic weight drops from 0.3 to 0.1 and the total is capped
+    at 0.45.  This prevents meaningless inflation (e.g. "cli" adding +0.09
+    to every result) that creates artificial ties.
     """
     lang_score = 0.0
     topic_score = 0.0
     keyword_score = 0.0
+    has_specific_match = False
 
     # Language match — repo primary language only
     if query.languages and issue.repo:
@@ -148,6 +154,9 @@ def _relevance(issue: Issue, query: ParsedQuery, reasons: list[str]) -> float:
 
         specific_matched = [t for t in specific if t in searchable]
         generic_matched = [t for t in generic if t in searchable]
+
+        if specific_matched:
+            has_specific_match = True
 
         if specific:
             topic_score = len(specific_matched) / len(specific)
@@ -169,6 +178,13 @@ def _relevance(issue: Issue, query: ParsedQuery, reasons: list[str]) -> float:
         if specific_kw:
             matched = [k for k in specific_kw if k in searchable]
             keyword_score = len(matched) / len(specific_kw) if specific_kw else 0.0
+            if matched:
+                has_specific_match = True
+
+    # When nothing specific matched, reduce generic topic weight and cap total.
+    # Prevents "language + generic" from inflating all results equally.
+    if not has_specific_match:
+        return min(0.4 * lang_score + 0.1 * topic_score + 0.3 * keyword_score, 0.45)
 
     return 0.4 * lang_score + 0.3 * topic_score + 0.3 * keyword_score
 

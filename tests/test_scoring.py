@@ -256,3 +256,100 @@ class TestScoring:
         results = score_issues([issue], query)
         # Generic topic "cli" should give at most partial credit (0.3 * fraction)
         assert results[0].score.relevance < 0.7
+
+    def test_generic_only_relevance_capped_at_045(self):
+        """When only language + generic topics match, relevance caps at 0.45."""
+        issue = Issue(
+            number=6,
+            title="CLI flag parsing is wrong",
+            body="The --verbose flag is ignored",
+            html_url="https://github.com/owner/tool/issues/6",
+            labels=[],
+            comments_count=1,
+            created_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
+            updated_at=datetime(2026, 2, 18, tzinfo=timezone.utc),
+            repo=RepoMeta(
+                full_name="owner/tool", stars=100, forks=10,
+                pushed_at=datetime(2026, 2, 15, tzinfo=timezone.utc),
+                archived=False, language="rust", topics=["cli"],
+            ),
+        )
+        query = ParsedQuery(
+            raw_query="small rust cli bug",
+            topics=["cli"],
+            keywords=["bug"],
+            languages=["rust"],
+        )
+        results = score_issues([issue], query)
+        # Language match (0.4) + reduced generic topic credit → capped at 0.45
+        assert results[0].score.relevance <= 0.45
+
+    def test_specific_topic_match_not_capped(self):
+        """Specific topic match should NOT be capped — can exceed 0.45."""
+        issue = Issue(
+            number=7,
+            title="Security vulnerability in auth module",
+            body="An XSS attack is possible via the login form",
+            html_url="https://github.com/owner/app/issues/7",
+            labels=["security"],
+            comments_count=2,
+            created_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
+            updated_at=datetime(2026, 2, 18, tzinfo=timezone.utc),
+            repo=RepoMeta(
+                full_name="owner/app", stars=200, forks=20,
+                pushed_at=datetime(2026, 2, 15, tzinfo=timezone.utc),
+                archived=False, language="rust", topics=["security", "web"],
+            ),
+        )
+        query = ParsedQuery(
+            raw_query="rust security",
+            topics=["security"],
+            languages=["rust"],
+        )
+        results = score_issues([issue], query)
+        # "security" is a specific topic → full weight, no cap
+        assert results[0].score.relevance > 0.45
+
+    def test_specific_match_beats_generic_only(self):
+        """Issue with specific topic match should rank higher than generic-only."""
+        generic_issue = Issue(
+            number=8,
+            title="CLI output is wrong",
+            body="Output is garbled",
+            html_url="https://github.com/owner/tool/issues/8",
+            labels=[],
+            comments_count=1,
+            created_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
+            updated_at=datetime(2026, 2, 18, tzinfo=timezone.utc),
+            repo=RepoMeta(
+                full_name="owner/tool", stars=100, forks=10,
+                pushed_at=datetime(2026, 2, 15, tzinfo=timezone.utc),
+                archived=False, language="rust", topics=["cli"],
+            ),
+        )
+        specific_issue = Issue(
+            number=9,
+            title="Parser crashes on unicode input",
+            body="The parser panics when given non-ASCII",
+            html_url="https://github.com/owner/tool/issues/9",
+            labels=[],
+            comments_count=1,
+            created_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
+            updated_at=datetime(2026, 2, 18, tzinfo=timezone.utc),
+            repo=RepoMeta(
+                full_name="owner/tool", stars=100, forks=10,
+                pushed_at=datetime(2026, 2, 15, tzinfo=timezone.utc),
+                archived=False, language="rust", topics=["cli", "parser"],
+            ),
+        )
+        # "parser" is specific, "cli" is generic
+        query = ParsedQuery(
+            raw_query="rust cli parser",
+            topics=["cli", "parser"],
+            languages=["rust"],
+        )
+        results = score_issues([generic_issue, specific_issue], query)
+        generic_rel = [r for r in results if r.issue.number == 8][0].score.relevance
+        specific_rel = [r for r in results if r.issue.number == 9][0].score.relevance
+        # Specific match should meaningfully beat generic-only
+        assert specific_rel > generic_rel + 0.1
