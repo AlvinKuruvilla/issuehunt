@@ -31,10 +31,11 @@ def format_cli(results: list[ScoredIssue], explain: bool = False) -> str:
         repo_name = issue.repo.full_name if issue.repo else "unknown/repo"
         effort = _EFFORT_DISPLAY.get(scored.estimated_effort, scored.estimated_effort)
 
+        badge = f"  [{scored.retrieval_pass}]"
         lines.append(
             f"[{rank}] {repo_name}#{issue.number}"
             f"{'':>{60 - len(f'[{rank}] {repo_name}#{issue.number}')}}"
-            f"Score: {scored.score.display_score}"
+            f"Score: {scored.score.display_score}{badge}"
         )
         lines.append(f"    {issue.title}")
         lines.append("")
@@ -79,6 +80,7 @@ def format_json(results: list[ScoredIssue], explain: bool = False) -> str:
             "url": issue.html_url,
             "score": scored.score.display_score,
             "effort": scored.estimated_effort,
+            "retrieval_pass": scored.retrieval_pass,
             "reasons": scored.reasons,
         }
         if explain:

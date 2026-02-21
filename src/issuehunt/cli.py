@@ -106,23 +106,31 @@ def hunt(
         typer.echo(json.dumps(asdict(parsed), indent=2, default=str))
         raise typer.Exit()
 
-    # 2. Fetch
+    # 2. Fetch (two-pass: strict + relaxed backfill)
     cache = Cache()
     client = GitHubClient(cache=cache)
     try:
-        issues = client.search_issues(parsed)
+        issue_pairs = client.search_issues_two_pass(parsed)
     except Exception as exc:
         typer.secho(f"Error fetching issues: {exc}", fg=typer.colors.RED, err=True)
         sys.exit(1)
     finally:
         client.close()
 
-    if not issues:
+    if not issue_pairs:
         typer.echo("No matching issues found.")
         raise typer.Exit()
 
+    # Build pass map before scoring
+    pass_by_url = {issue.html_url: pass_label for issue, pass_label in issue_pairs}
+    issues = [issue for issue, _ in issue_pairs]
+
     # 3. Score
     results = score_issues(issues, parsed)
+
+    # Tag each scored issue with its retrieval pass
+    for scored in results:
+        scored.retrieval_pass = pass_by_url.get(scored.issue.html_url, "relaxed")
 
     # 4. Format
     if json_output:

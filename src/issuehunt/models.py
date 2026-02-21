@@ -97,4 +97,5 @@ class ScoredIssue:
     issue: Issue
     score: ScoreBreakdown
     estimated_effort: str = "unknown"  # trivial, small, medium, large
+    retrieval_pass: str = "strict"  # "strict" | "relaxed"
     reasons: list[str] = field(default_factory=list)
